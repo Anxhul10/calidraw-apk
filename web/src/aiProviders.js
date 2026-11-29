@@ -4,6 +4,7 @@
 
 import { askGemini, GEMINI_MODEL } from "./gemini";
 import { askGrok, GROK_MODEL } from "./grok";
+import { askGroq, GROQ_MODEL } from "./groq";
 
 export const AI_PROVIDERS = [
   {
@@ -19,6 +20,13 @@ export const AI_PROVIDERS = [
     model: GROK_MODEL,
     keyUrl: "https://console.x.ai",
     ask: askGrok,
+  },
+  {
+    id: "groq",
+    name: "Groq",
+    model: GROQ_MODEL,
+    keyUrl: "https://console.groq.com/keys",
+    ask: askGroq,
   },
 ];
 
