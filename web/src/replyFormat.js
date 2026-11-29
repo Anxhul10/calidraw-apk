@@ -15,7 +15,7 @@ const MERMAID_BODY =
   /^\s+\S|-->|---|==>|-\.->|--x|--o|->>|-->>|::|[[\](){}|]|^\s*(end|subgraph|direction|style|classDef|class|click|linkStyle|participant|actor|note|loop|alt|else|opt|par|and|critical|break|rect|activate|deactivate|autonumber|section|title|dateFormat|axisFormat|state|%%)\b/i;
 
 /** Fenced blocks whose body starts like a Mermaid diagram. */
-function looksLikeMermaid(code) {
+export function looksLikeMermaid(code) {
   const firstLine = code.split("\n").find((line) => line.trim()) ?? "";
   return MERMAID_START.test(firstLine);
 }
@@ -108,4 +108,20 @@ export function splitCodeBlocks(text) {
     .replace(/^\n+/, "");
   if (rest.trim()) segments.push({ type: "text", text: rest });
   return segments;
+}
+
+/**
+ * Raw Mermaid source in pasted text, or null. Handles a ```mermaid block
+ * (or an untagged block that reads as Mermaid), and a bare diagram with
+ * prose around it, e.g. a whole AI reply copied by selecting its text.
+ * Text that is only a diagram comes back as is, which Excalidraw handles.
+ */
+export function extractMermaid(text) {
+  const block = splitCodeBlocks(normalizeReplyText(text)).find(
+    (segment) =>
+      segment.type === "code" &&
+      (segment.lang === "mermaid" ||
+        (!segment.lang && looksLikeMermaid(segment.code))),
+  );
+  return block ? block.code : null;
 }

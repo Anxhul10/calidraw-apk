@@ -1,3 +1,5 @@
+// Before anything imports Excalidraw: routes its clipboard through the app bridge.
+import './clipboardBridge.js'
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import './index.css'
