@@ -399,3 +399,11 @@ body,
   label.sidebar-trigger__label-element[title="Library"] {
   display: none !important;
 }
+
+/* Long-press on the canvas opens the drawing's own context menu: keep the
+   browser's callout and text selection (iOS, Android WebView) out of it. */
+.excalidraw canvas {
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
+}

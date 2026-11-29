@@ -14,6 +14,9 @@ import { FolderOpen, Sparkles } from "lucide-react";
 import AIAssistPanel from "./AIAssistPanel";
 import { editor, focusDrawingEditor, parseScene } from "../editorState";
 import { storage } from "../storage";
+import { installTextCopyGuard, setClipboardFeedback } from "../clipboardBridge";
+import { extractMermaid } from "../replyFormat";
+import { installTouchContextMenu } from "../touchContextMenu";
 
 export default function DrawingEditor({
   fileName,
@@ -96,6 +99,42 @@ export default function DrawingEditor({
     };
   }, [fileName]);
 
+  // Phones and tablets: long-press opens the context menu, and clipboard
+  // copy/paste results show as a toast.
+  useEffect(() => {
+    if (!api) return undefined;
+    const removeLongPress = installTouchContextMenu({
+      getAppState: api.getAppState,
+    });
+    const removeCopyGuard = installTextCopyGuard({
+      getAppState: api.getAppState,
+    });
+    const removeFeedback = setClipboardFeedback((message, { error }) =>
+      api.setToast({
+        message,
+        closable: error,
+        duration: error ? 4000 : 1500,
+      }),
+    );
+    return () => {
+      removeLongPress();
+      removeCopyGuard();
+      removeFeedback();
+    };
+  }, [api]);
+
+  // Pasted text holding a Mermaid diagram in a ```mermaid block or among
+  // other text (e.g. copied from a chat reply): hand Excalidraw just the
+  // Mermaid source, so its built-in Mermaid paste turns it into a diagram.
+  // Everything else is untouched.
+  const handlePaste = (data) => {
+    if (data.text && !data.elements) {
+      const mermaid = extractMermaid(data.text);
+      if (mermaid) data.text = mermaid;
+    }
+    return true;
+  };
+
   // Push the current selection to the AI Assist panel, but only when it
   // actually changes (different elements, or a selected element was edited).
   const syncAiSelection = (elements, appState, files) => {
@@ -164,6 +203,7 @@ export default function DrawingEditor({
       <Excalidraw
         initialData={initialData}
         onChange={handleChange}
+        onPaste={handlePaste}
         excalidrawAPI={setApi}
         // App owns the theme (starts from the Android app's choice). Passing
         // `theme` hides Excalidraw's own toggle by default, so turn it back on;
