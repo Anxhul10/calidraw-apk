@@ -20,18 +20,23 @@ import {
 } from "lucide-react";
 
 import { aiKeys, maskKey } from "../aiKeys";
-import { askGemini, prepareAttachment } from "../gemini";
+import { prepareAttachment } from "../aiShared";
+import {
+  AI_PROVIDERS,
+  getProvider,
+  loadProviderId,
+  saveProviderId,
+} from "../aiProviders";
 import { focusDrawingEditor } from "../editorState";
 import "./AIAssistPanel.css";
 
-const PROVIDER = { id: "gemini", name: "Gemini" };
-
-// In-flight Gemini requests by reply id, so "Cancel" works even if the panel
+// In-flight AI requests by reply id, so "Cancel" works even if the panel
 // was closed and reopened while waiting.
 const pendingRequests = new Map();
 
 /**
- * Non-modal Gemini chat panel. It floats over the canvas without a backdrop and
+ * AI Assist Analyzer: a non-modal chat panel that can use any provider in
+ * aiProviders.js (each with its own saved API key). It floats over the canvas without a backdrop and
  * never takes focus on its own, so the drawing editor stays usable and focused
  * until you tap into the panel.
  */
@@ -43,8 +48,22 @@ export default function AIAssistPanel({
   onApplyProposal,
   onClose,
 }) {
-  const [savedKey, setSavedKey] = useState(() => aiKeys.get(PROVIDER.id));
+  const [providerId, setProviderId] = useState(loadProviderId);
+  const [savedKeys, setSavedKeys] = useState(() =>
+    Object.fromEntries(AI_PROVIDERS.map((p) => [p.id, aiKeys.get(p.id)])),
+  );
   const [showKeySettings, setShowKeySettings] = useState(false);
+
+  const provider = getProvider(providerId);
+  const savedKey = savedKeys[provider.id];
+  const setSavedKey = (key) =>
+    setSavedKeys((prev) => ({ ...prev, [provider.id]: key }));
+
+  const pickProvider = (id) => {
+    setProviderId(id);
+    saveProviderId(id);
+    setShowKeySettings(false);
+  };
 
   const close = () => {
     onClose();
@@ -64,7 +83,7 @@ export default function AIAssistPanel({
     <section
       className="ai-panel"
       role="complementary"
-      aria-label="AI Assist chat"
+      aria-label="AI Assist Analyzer"
       onKeyDown={onKeyDown}
     >
       <header className="ai-panel-header">
@@ -82,10 +101,7 @@ export default function AIAssistPanel({
           <Sparkles size={16} className="ai-panel-accent" />
         )}
         <div className="ai-panel-title">
-          <h2>AI Assist</h2>
-          <span className={`ai-panel-chip ${savedKey ? "is-ready" : ""}`}>
-            {PROVIDER.name}
-          </span>
+          <h2>AI Assist Analyzer</h2>
         </div>
         {!keyView && messages.length > 0 && (
           <button
@@ -103,8 +119,8 @@ export default function AIAssistPanel({
             type="button"
             className="ai-panel-icon-button"
             onClick={() => setShowKeySettings(true)}
-            aria-label="Gemini API key"
-            title="Gemini API key"
+            aria-label={`${provider.name} API key`}
+            title={`${provider.name} API key`}
           >
             <KeyRound size={16} />
           </button>
@@ -120,22 +136,49 @@ export default function AIAssistPanel({
         </button>
       </header>
 
+      <div
+        className="ai-panel-providers"
+        role="radiogroup"
+        aria-label="Assistant"
+      >
+        {AI_PROVIDERS.map((p) => (
+          <button
+            key={p.id}
+            type="button"
+            role="radio"
+            aria-checked={p.id === provider.id}
+            className={`ai-panel-provider ${p.id === provider.id ? "is-active" : ""}`}
+            onClick={() => pickProvider(p.id)}
+            title={`${p.name} (${p.model})${savedKeys[p.id] ? "" : " · no API key yet"}`}
+          >
+            {p.name}
+            <span
+              className={`ai-panel-provider-dot ${savedKeys[p.id] ? "is-ready" : ""}`}
+              aria-label={savedKeys[p.id] ? "API key added" : "No API key"}
+            />
+          </button>
+        ))}
+      </div>
+
       {keyView ? (
         <KeySettings
+          key={provider.id}
+          provider={provider}
           savedKey={savedKey}
           onSave={(key) => {
-            aiKeys.set(PROVIDER.id, key);
+            aiKeys.set(provider.id, key);
             setSavedKey(key.trim());
             setShowKeySettings(false);
           }}
           onDelete={() => {
-            aiKeys.remove(PROVIDER.id);
+            aiKeys.remove(provider.id);
             setSavedKey(null);
             setShowKeySettings(false);
           }}
         />
       ) : (
         <Chat
+          provider={provider}
           apiKey={savedKey}
           onApplyProposal={onApplyProposal}
           messages={messages}
@@ -149,6 +192,7 @@ export default function AIAssistPanel({
 }
 
 function Chat({
+  provider,
   apiKey,
   messages,
   setMessages,
@@ -201,7 +245,7 @@ function Chat({
         }
       : null;
 
-    // Show the message and Gemini's "thinking" bubble straight away; the
+    // Show the message and the assistant's "thinking" bubble straight away; the
     // selection's image is prepared after that.
     const userMessage = {
       id: crypto.randomUUID(),
@@ -219,6 +263,7 @@ function Chat({
         id: replyId,
         role: "assistant",
         status: "pending",
+        provider: provider.name,
         text: "",
         startedAt: Date.now(),
       },
@@ -227,11 +272,11 @@ function Chat({
     if (attachment) setDetached(attachment); // sent; don't attach it twice
 
     // The reply lands in DrawingEditor's state, so it still arrives if the
-    // panel is closed while Gemini is answering.
+    // panel is closed while the assistant is answering.
     try {
       if (sent) {
         try {
-          sent.gemini = await prepareAttachment(sent); // PNG + element JSON
+          sent.prepared = await prepareAttachment(sent); // PNG + element JSON
           updateMessage(userMessage.id, { attachment: sent });
         } catch (error) {
           console.error("[AI Assist] could not prepare the selection", error);
@@ -239,7 +284,7 @@ function Chat({
       }
       if (controller.signal.aborted) throw new DOMException("", "AbortError");
 
-      const reply = await askGemini({
+      const reply = await provider.ask({
         apiKey,
         messages: [...messages, userMessage],
         mode: mode === "improve" ? "improve" : "chat",
@@ -281,7 +326,7 @@ function Chat({
         {messages.length === 0 ? (
           <div className="ai-panel-empty">
             <Sparkles size={20} className="ai-panel-accent" />
-            <p>Ask Gemini about your drawing.</p>
+            <p>Ask {provider.name} to analyze your drawing.</p>
           </div>
         ) : (
           messages.map((m) => (
@@ -304,8 +349,12 @@ function Chat({
                   </span>
                 </div>
               )}
+              {m.role === "assistant" && m.provider && (
+                <span className="ai-panel-message-provider">{m.provider}</span>
+              )}
               {m.status === "pending" ? (
                 <PendingReply
+                  providerName={m.provider}
                   startedAt={m.startedAt}
                   onCancel={() => pendingRequests.get(m.id)?.abort()}
                 />
@@ -376,9 +425,11 @@ function Chat({
           onChange={(event) => setDraft(event.target.value)}
           onKeyDown={onComposerKeyDown}
           placeholder={
-            attachment ? "Ask about the selected shapes" : "Message Gemini"
+            attachment
+              ? "Ask about the selected shapes"
+              : `Message ${provider.name}`
           }
-          aria-label="Message Gemini"
+          aria-label={`Message ${provider.name}`}
         />
         <button
           type="submit"
@@ -394,7 +445,7 @@ function Chat({
   );
 }
 
-function KeySettings({ savedKey, onSave, onDelete }) {
+function KeySettings({ provider, savedKey, onSave, onDelete }) {
   const [draft, setDraft] = useState("");
   const [showDraft, setShowDraft] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
@@ -404,7 +455,7 @@ function KeySettings({ savedKey, onSave, onDelete }) {
       <div className="ai-panel-body">
         <div className="ai-panel-status is-ready">
           <KeyRound size={16} />
-          <span>Gemini API key added</span>
+          <span>{provider.name} API key added</span>
         </div>
         <div className="ai-panel-masked" aria-label="Saved API key, hidden">
           {maskKey(savedKey)}
@@ -412,7 +463,7 @@ function KeySettings({ savedKey, onSave, onDelete }) {
 
         {confirmDelete ? (
           <div className="ai-panel-confirm">
-            <p>Delete the saved Gemini API key?</p>
+            <p>Delete the saved {provider.name} API key?</p>
             <div className="ai-panel-actions">
               <button
                 type="button"
@@ -455,11 +506,17 @@ function KeySettings({ savedKey, onSave, onDelete }) {
     <form className="ai-panel-body" onSubmit={save}>
       <div className="ai-panel-status">
         <KeyRound size={16} />
-        <span>Add your Gemini API key to start chatting.</span>
+        <span>
+          Add your {provider.name} API key to start chatting. Get one at{" "}
+          <a href={provider.keyUrl} target="_blank" rel="noreferrer">
+            {provider.keyUrl.replace(/^https:\/\//, "")}
+          </a>
+          .
+        </span>
       </div>
 
       <label className="ai-panel-label" htmlFor="ai-panel-key">
-        Gemini API key
+        {provider.name} API key
       </label>
       <div className="ai-panel-input-row">
         <input
@@ -630,7 +687,7 @@ function SelectionPreview({ selection, attached, onDetach, onAttach, theme }) {
   );
 }
 
-/** Gemini's improved diagram: preview plus buttons to put it on the canvas. */
+/** The assistant's improved diagram: preview plus buttons to put it on the canvas. */
 function ProposalCard({ proposal, theme, onApply }) {
   const shapes = countShapes(proposal.preview);
   return (
@@ -677,8 +734,8 @@ function ProposalCard({ proposal, theme, onApply }) {
   );
 }
 
-/** Gemini is working: dots, seconds waited, and a way out. */
-function PendingReply({ startedAt, onCancel }) {
+/** The assistant is working: dots, seconds waited, and a way out. */
+function PendingReply({ providerName, startedAt, onCancel }) {
   const [now, setNow] = useState(() => Date.now());
 
   useEffect(() => {
@@ -690,7 +747,10 @@ function PendingReply({ startedAt, onCancel }) {
 
   return (
     <span className="ai-panel-pending">
-      <span className="ai-panel-typing" aria-label="Gemini is thinking">
+      <span
+        className="ai-panel-typing"
+        aria-label={`${providerName ?? "AI Assist"} is thinking`}
+      >
         <span />
         <span />
         <span />

@@ -112,7 +112,7 @@ export default function DrawingEditor({
     setAiSelection(selected.length ? { elements: selected, files } : null);
   };
 
-  // Put Gemini's improved diagram on the canvas: "replace" swaps out the
+  // Put the AI assistant's improved diagram on the canvas: "replace" swaps out the
   // shapes it was made from (same spot), "beside" adds it to their right.
   // One undo step either way.
   const applyAiProposal = (proposal, how) => {
