@@ -1,16 +1,22 @@
 package com.anxhul10.calidraw
 
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
 import android.content.ContentValues
 import android.content.Intent
 import android.net.Uri
 import android.os.Environment
+import android.os.Handler
+import android.os.Looper
 import android.provider.MediaStore
 import android.webkit.JavascriptInterface
 import android.widget.Toast
 import android.util.Base64
 import org.json.JSONArray
 import java.io.File
+import java.util.concurrent.FutureTask
+import java.util.concurrent.TimeUnit
 
 class FileBridge(private val context: Context, private val workspace: String) {
 
@@ -21,6 +27,42 @@ class FileBridge(private val context: Context, private val workspace: String) {
     private fun file(name: String) = File(root, clean(name) + ".excalidraw")
 
     @JavascriptInterface fun getWorkspaceName(): String = workspace
+
+    // System clipboard for the web app. The WebView refuses
+    // navigator.clipboard reads, so web/src/clipboardBridge.js uses these for
+    // Excalidraw's copy/cut/paste and AI Assist's Copy buttons. Bridge calls
+    // arrive on a background thread; the clipboard is used on the main one.
+
+    private val mainHandler = Handler(Looper.getMainLooper())
+
+    private fun <T> onMainThread(fallback: T, block: () -> T): T {
+        if (Looper.myLooper() == Looper.getMainLooper()) return block()
+        val task = FutureTask(block)
+        mainHandler.post(task)
+        return try {
+            task.get(2, TimeUnit.SECONDS)
+        } catch (error: Exception) {
+            error.printStackTrace()
+            fallback
+        }
+    }
+
+    private val clipboard: ClipboardManager?
+        get() = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+
+    @JavascriptInterface
+    fun readClipboardText(): String = onMainThread("") {
+        val clip = clipboard?.primaryClip
+        if (clip == null || clip.itemCount == 0) ""
+        else clip.getItemAt(0).coerceToText(context)?.toString() ?: ""
+    }
+
+    @JavascriptInterface
+    fun writeClipboardText(text: String): Boolean = onMainThread(false) {
+        val manager = clipboard ?: return@onMainThread false
+        manager.setPrimaryClip(ClipData.newPlainText("Calidraw", text))
+        true
+    }
 
     @JavascriptInterface
     fun listFiles(): String = JSONArray(
