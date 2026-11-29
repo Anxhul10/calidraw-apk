@@ -8,13 +8,20 @@ import {
   exportToBlob,
 } from "@excalidraw/excalidraw";
 
+import { normalizeReplyText } from "./replyFormat";
+
 export const SYSTEM_INSTRUCTION = [
   "You are AI Assist inside Calidraw, a hand-drawn diagram app built on Excalidraw.",
   "When the user attaches shapes from their canvas, you get a PNG image of them",
   "and a JSON list of the elements (type, position, size, text, colours and arrow",
   "connections). Use both to analyze, explain and suggest improvements to the drawing.",
   "Answer in plain text without Markdown formatting, and keep replies short: they",
-  "are shown in a small chat panel on a phone.",
+  "are shown in a small chat panel on a phone. The one exception: whenever you",
+  "write a Mermaid diagram (for example when asked to fix or redraw a diagram as",
+  "Mermaid) or any code, put it in a fenced Markdown code block tagged with its",
+  "language, like ```mermaid on its own line, then the source, then ``` on its",
+  "own line. Never nest that block inside another code block and never escape",
+  "the backticks.",
 ].join(" ");
 
 // "Improve it": the model answers with JSON (structured output) describing the
@@ -182,7 +189,8 @@ export function toTurns(messages) {
 
 /** The model's reply text -> { text } or, for "improve", { text, proposal }. */
 export function toReply(providerName, text, mode) {
-  if (mode !== "improve") return { text };
+  // Chat replies: repair Mermaid/code fences (a no-op for plain text).
+  if (mode !== "improve") return { text: normalizeReplyText(text) };
 
   let result;
   try {

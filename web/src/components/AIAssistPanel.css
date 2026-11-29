@@ -674,3 +674,55 @@
   width: var(--default-button-size);
   height: var(--default-button-size);
 }
+
+/* Fenced code (e.g. Mermaid) inside a reply: raw source plus a Copy button */
+.ai-panel-message.is-assistant:has(.ai-panel-code) {
+  max-width: 100%;
+}
+
+.ai-panel-reply-text {
+  display: block;
+}
+
+.ai-panel-code {
+  margin: 6px 0;
+  overflow: hidden;
+  white-space: normal;
+  background: var(--explorer-bg);
+  border: 1px solid var(--explorer-border);
+  border-radius: 8px;
+}
+
+.ai-panel-code-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 3px 8px;
+  border-bottom: 1px solid var(--explorer-border);
+}
+
+.ai-panel-code-lang {
+  color: var(--explorer-muted);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.ai-panel-code-copy {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12px;
+}
+
+.ai-panel-code pre {
+  margin: 0;
+  padding: 8px 10px;
+  overflow-x: auto;
+  font-size: 12px;
+  line-height: 1.45;
+  white-space: pre;
+}
+
+.ai-panel-code code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}

@@ -3,6 +3,7 @@ import { exportToSvg, getCommonBounds } from "@excalidraw/excalidraw";
 import {
   AlertCircle,
   Check,
+  Copy,
   CopyPlus,
   HelpCircle,
   Replace,
@@ -28,6 +29,7 @@ import {
   saveProviderId,
 } from "../aiProviders";
 import { focusDrawingEditor } from "../editorState";
+import { splitCodeBlocks } from "../replyFormat";
 import "./AIAssistPanel.css";
 
 // In-flight AI requests by reply id, so "Cancel" works even if the panel
@@ -365,7 +367,11 @@ function Chat({
                 </span>
               ) : (
                 <>
-                  {m.text}
+                  {m.role === "assistant" ? (
+                    <ReplyText text={m.text} />
+                  ) : (
+                    m.text
+                  )}
                   {m.proposal && (
                     <ProposalCard
                       proposal={m.proposal}
@@ -685,6 +691,79 @@ function SelectionPreview({ selection, attached, onDetach, onAttach, theme }) {
       </button>
     </div>
   );
+}
+
+/** Reply text with fenced code blocks (e.g. Mermaid) shown as copyable code. */
+function ReplyText({ text }) {
+  const segments = splitCodeBlocks(text);
+  if (!segments.some((segment) => segment.type === "code")) return text;
+  return segments.map((segment, i) =>
+    segment.type === "code" ? (
+      <CodeBlock key={i} lang={segment.lang} code={segment.code} />
+    ) : (
+      <span key={i} className="ai-panel-reply-text">
+        {segment.text}
+      </span>
+    ),
+  );
+}
+
+function CodeBlock({ lang, code }) {
+  const [copied, setCopied] = useState(false);
+
+  useEffect(() => {
+    if (!copied) return;
+    const timer = window.setTimeout(() => setCopied(false), 1500);
+    return () => window.clearTimeout(timer);
+  }, [copied]);
+
+  const label = lang === "mermaid" ? "Mermaid" : lang || "Code";
+
+  return (
+    <div className="ai-panel-code">
+      <div className="ai-panel-code-header">
+        <span className="ai-panel-code-lang">{label}</span>
+        <button
+          type="button"
+          className="ai-panel-link-button ai-panel-code-copy"
+          onClick={async () => {
+            if (await copyText(code)) setCopied(true);
+          }}
+          aria-label={`Copy ${label} source`}
+          title={`Copy ${label} source`}
+        >
+          {copied ? <Check size={13} /> : <Copy size={13} />}
+          {copied ? "Copied" : "Copy"}
+        </button>
+      </div>
+      <pre>
+        <code className={lang ? `language-${lang}` : undefined}>{code}</code>
+      </pre>
+    </div>
+  );
+}
+
+/** Clipboard API where allowed; a hidden textarea + execCommand otherwise (older WebViews). */
+async function copyText(text) {
+  try {
+    await navigator.clipboard.writeText(text);
+    return true;
+  } catch {
+    const area = document.createElement("textarea");
+    area.value = text;
+    area.setAttribute("readonly", "");
+    area.style.position = "fixed";
+    area.style.opacity = "0";
+    document.body.appendChild(area);
+    area.select();
+    try {
+      return document.execCommand("copy");
+    } catch {
+      return false;
+    } finally {
+      area.remove();
+    }
+  }
 }
 
 /** The assistant's improved diagram: preview plus buttons to put it on the canvas. */
