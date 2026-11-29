@@ -3,6 +3,16 @@
   <h1>Calidraw</h1>
   <p><strong>An Android whiteboard built on Excalidraw, with workspaces, offline storage and real-time collaboration.</strong></p>
 </div>
+
+
+Keep the Render instance of [calidraw-room](https://github.com/Anxhul10/calidraw-room) awake by periodically hitting its health endpoint.
+
+**Health Check URL:**
+https://calidraw-room.onrender.com/health
+
+**Note:** Render's free-tier services may still spin down due to inactivity. Periodic health checks are not guaranteed to prevent this.
+
+
 Calidraw wraps the [Excalidraw](https://excalidraw.com) editor in a native Kotlin Android app. The editor runs inside a `WebView` from bundled local assets, and a small JavaScript bridge gives it access to Android file storage, the Downloads folder and the system browser.
  
 > This is an unofficial Android port and is not affiliated with Excalidraw.
